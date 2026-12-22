@@ -102,12 +102,13 @@ class ImportTest {
                 .willReturn(okJson(COMPLETE_RESPONSE))
         );
 
+        var sqlContent = "CREATE TABLE t (id INTEGER); INSERT INTO t VALUES (1); -- café";
         var task = Import.builder()
             .apiToken(Property.ofValue("test-token"))
             .baseUrl(Property.ofValue("http://localhost:28282"))
             .accountId(Property.ofValue("test-account"))
             .databaseId(Property.ofValue(DB_UUID))
-            .sql(Property.ofValue("CREATE TABLE t (id INTEGER); INSERT INTO t VALUES (1);"))
+            .sql(Property.ofValue(sqlContent))
             .maxDuration(Property.ofValue(Duration.ofSeconds(30)))
             .build();
 
@@ -131,7 +132,14 @@ class ImportTest {
             postRequestedFor(urlEqualTo(IMPORT_PATH))
                 .withRequestBody(matchingJsonPath("$.action", equalTo("ingest")))
         );
-        verify(putRequestedFor(urlEqualTo(UPLOAD_PATH)));
+        var sqlBytes = sqlContent.getBytes(StandardCharsets.UTF_8);
+        verify(
+            1, putRequestedFor(urlEqualTo(UPLOAD_PATH))
+                .withHeader("Content-Length", equalTo(Integer.toString(sqlBytes.length)))
+                .withHeader("Transfer-Encoding", absent())
+                .withHeader("Authorization", absent())
+                .withRequestBody(binaryEqualTo(sqlBytes))
+        );
     }
 
     @Test
@@ -160,10 +168,11 @@ class ImportTest {
                 .willReturn(okJson(COMPLETE_RESPONSE))
         );
 
-        var sqlContent = "CREATE TABLE from_storage (id INTEGER PRIMARY KEY);";
+        var sqlContent = "CREATE TABLE from_storage (id INTEGER PRIMARY KEY); -- café";
+        var sqlBytes = sqlContent.getBytes(StandardCharsets.UTF_8);
         var runContext = runContextFactory.of();
         var storageUri = runContext.storage().putFile(
-            new ByteArrayInputStream(sqlContent.getBytes(StandardCharsets.UTF_8)),
+            new ByteArrayInputStream(sqlBytes),
             "from-storage.sql"
         );
 
@@ -180,7 +189,13 @@ class ImportTest {
 
         assertNotNull(output);
         assertEquals(FILENAME, output.getFilename());
-        verify(putRequestedFor(urlEqualTo(UPLOAD_PATH)));
+        verify(
+            1, putRequestedFor(urlEqualTo(UPLOAD_PATH))
+                .withHeader("Content-Length", equalTo(Integer.toString(sqlBytes.length)))
+                .withHeader("Transfer-Encoding", absent())
+                .withHeader("Authorization", absent())
+                .withRequestBody(binaryEqualTo(sqlBytes))
+        );
     }
 
     @Test

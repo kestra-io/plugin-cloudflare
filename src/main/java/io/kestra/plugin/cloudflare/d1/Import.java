@@ -12,6 +12,8 @@ import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
 
+import org.apache.hc.core5.http.ContentType;
+import org.apache.hc.core5.http.io.entity.InputStreamEntity;
 import org.slf4j.Logger;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
@@ -335,13 +337,19 @@ public class Import extends AbstractCloudflareTask implements RunnableTask<Impor
     private void uploadToR2(RunContext runContext, String uploadUrl, Path file) {
         // The R2 presigned URL is self-authenticating: no Authorization header is needed.
         var config = this.options != null ? this.options : HttpConfiguration.builder().build();
-        try (var client = new HttpClient(runContext, config)) {
+        try (
+            var client = new HttpClient(runContext, config);
+            var stream = cancellable(Files.newInputStream(file), "D1 import")
+        ) {
+            // R2 presigned uploads require a known content length.
+            var entity = new InputStreamEntity(stream, Files.size(file), ContentType.APPLICATION_OCTET_STREAM);
             var request = HttpRequest.builder()
                 .method("PUT")
                 .uri(URI.create(uploadUrl))
                 .body(
-                    HttpRequest.InputStreamRequestBody.builder()
-                        .content(cancellable(Files.newInputStream(file), "D1 import"))
+                    HttpRequest.PassthroughRequestBody.builder()
+                        .entity(entity)
+                        .contentType(entity.getContentType())
                         .build()
                 )
                 .build();
